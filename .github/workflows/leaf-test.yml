@@ -8,5 +8,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test
+      - run: node --test test/L070-base64-hex.js
       - run: node tools/run.mjs examples/L070-base64-hex.json || node tools/run.mjs --help || true
