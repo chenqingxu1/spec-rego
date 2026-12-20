@@ -9,8 +9,61 @@ import { defineBuiltin } from '../core/registry.js';
 
 const STD = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-const encoder = new TextEncoder();
-const decoder = new TextDecoder('utf-8');
+
+// utf8Bytes(text): the UTF-8 encoding of `text`; lone surrogates become U+FFFD.
+function utf8Bytes(text) {
+  const bytes = [];
+  for (const ch of text) {
+    let cp = ch.codePointAt(0);
+    if (cp >= 0xd800 && cp <= 0xdfff) cp = 0xfffd;
+    if (cp < 0x80) {
+      bytes.push(cp);
+    } else if (cp < 0x800) {
+      bytes.push(0xc0 | (cp >> 6), 0x80 | (cp & 63));
+    } else if (cp < 0x10000) {
+      bytes.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+    } else {
+      bytes.push(
+        0xf0 | (cp >> 18),
+        0x80 | ((cp >> 12) & 63),
+        0x80 | ((cp >> 6) & 63),
+        0x80 | (cp & 63),
+      );
+    }
+  }
+  return bytes;
+}
+
+// stringFromUtf8(bytes): decode UTF-8, one U+FFFD per invalid byte (Go style).
+function stringFromUtf8(bytes) {
+  let out = '';
+  let i = 0;
+  while (i < bytes.length) {
+    const b0 = bytes[i];
+    if (b0 < 0x80) {
+      out += String.fromCodePoint(b0);
+      i++;
+      continue;
+    }
+    const len = b0 >= 0xc2 && b0 <= 0xdf ? 2 : b0 >= 0xe0 && b0 <= 0xef ? 3 : b0 >= 0xf0 && b0 <= 0xf4 ? 4 : 0;
+    let cp = len === 2 ? b0 & 31 : len === 3 ? b0 & 15 : b0 & 7;
+    let valid = len > 0 && i + len <= bytes.length;
+    for (let j = 1; valid && j < len; j++) {
+      const b = bytes[i + j];
+      if (b < 0x80 || b > 0xbf) valid = false;
+      else cp = (cp << 6) | (b & 63);
+    }
+    const min = len === 2 ? 0x80 : len === 3 ? 0x800 : 0x10000;
+    if (!valid || cp < min || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
+      out += '\uFFFD';
+      i++;
+    } else {
+      out += String.fromCodePoint(cp);
+      i += len;
+    }
+  }
+  return out;
+}
 
 function encodeBytes(bytes, alphabet, pad) {
   let out = '';
@@ -107,7 +160,7 @@ function decodeHex(text) {
     if (lo === -1) throw invalidHexByte(text.charCodeAt(i + 1));
     bytes.push((hi << 4) | lo);
   }
-  return Uint8Array.from(bytes);
+  return bytes;
 }
 
 function invalidHexByte(code) {
@@ -120,19 +173,19 @@ function invalidHexByte(code) {
 const one = (name, fn) => (args, ctx) => fn(operandOf(name, 1, args[0], 'string'), ctx);
 
 defineBuiltin('base64.encode', {
-  fn: one('base64.encode', (s) => encodeBytes(encoder.encode(s), STD, true)),
+  fn: one('base64.encode', (s) => encodeBytes(utf8Bytes(s), STD, true)),
 });
 defineBuiltin('base64.decode', {
-  fn: one('base64.decode', (s) => decoder.decode(decodeOrThrow(s, STD, true))),
+  fn: one('base64.decode', (s) => stringFromUtf8(decodeOrThrow(s, STD, true))),
 });
 defineBuiltin('base64.is_valid', {
   fn: one('base64.is_valid', (s) => decodeBase64(s, STD, true).corrupt === undefined),
 });
 defineBuiltin('base64url.encode', {
-  fn: one('base64url.encode', (s) => encodeBytes(encoder.encode(s), URL, true)),
+  fn: one('base64url.encode', (s) => encodeBytes(utf8Bytes(s), URL, true)),
 });
 defineBuiltin('base64url.encode_no_pad', {
-  fn: one('base64url.encode_no_pad', (s) => encodeBytes(encoder.encode(s), URL, false)),
+  fn: one('base64url.encode_no_pad', (s) => encodeBytes(utf8Bytes(s), URL, false)),
 });
 defineBuiltin('base64url.decode', {
   fn: one('base64url.decode', (s) => {
@@ -140,15 +193,15 @@ defineBuiltin('base64url.decode', {
     if (bytes === null) {
       throw corruptError(decodeBase64(s, URL, false).corrupt ?? 0);
     }
-    return decoder.decode(bytes);
+    return stringFromUtf8(bytes);
   }),
 });
 defineBuiltin('hex.encode', {
   fn: one('hex.encode', (s) =>
-    [...encoder.encode(s)].map((b) => b.toString(16).padStart(2, '0')).join('')),
+    utf8Bytes(s).map((b) => b.toString(16).padStart(2, '0')).join('')),
 });
 defineBuiltin('hex.decode', {
-  fn: one('hex.decode', (s) => decoder.decode(decodeHex(s))),
+  fn: one('hex.decode', (s) => stringFromUtf8(decodeHex(s))),
 });
 
 // base64UrlDecode(text): the bytes of the base64url `text`, padded or not, or null.
