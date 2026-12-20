@@ -8,5 +8,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: cat package.json; ls tools
       - run: node --test test/L070-base64-hex.js
-      - run: cat package.json
+      - run: node --test test/
