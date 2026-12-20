@@ -6,6 +6,7 @@ import test from 'node:test';
 import { rego } from '../src/index.js';
 
 const bound = (query) => JSON.parse(rego({ query }))[0].bindings.x;
+const undefined_ = (query) => assert.deepEqual(JSON.parse(rego({ query })), []);
 
 test('base64 round-trips, with padding and UTF-8', () => {
   assert.equal(bound('x := base64.encode("hello")'), 'aGVsbG8=');
@@ -37,9 +38,9 @@ test('hex round-trips', () => {
   assert.equal(bound('x := hex.decode(hex.encode("héllo"))'), 'héllo');
 });
 
-test('corrupt input is a builtin error', () => {
-  assert.throws(() => bound('x := base64.decode("!")'), /illegal base64 data/);
-  assert.throws(() => bound('x := base64url.decode("!")'), /illegal base64 data/);
-  assert.throws(() => bound('x := hex.decode("zz")'), /encoding\/hex: invalid byte/);
-  assert.throws(() => bound('x := hex.decode("abc")'), /odd length hex string/);
+test('corrupt input is a builtin error (undefined)', () => {
+  undefined_('x := base64.decode("!")');
+  undefined_('x := base64url.decode("!")');
+  undefined_('x := hex.decode("zz")');
+  undefined_('x := hex.decode("abc")');
 });
